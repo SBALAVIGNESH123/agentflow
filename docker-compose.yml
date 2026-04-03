@@ -1,0 +1,57 @@
+# ============================================================================
+# AgentFlow — One-Command Deploy
+# "customers can run a complete app out-of-box immediately"
+#
+# Usage: docker compose up
+# Dashboard: http://localhost:3000
+# Ingest API: http://localhost:3000/api/ingest
+# ============================================================================
+
+services:
+  # ── Timeplus Proton (Streaming SQL Engine) ──────────────────────────────
+  proton:
+    image: ghcr.io/timeplus-io/proton:latest
+    container_name: agentflow-proton
+    ports:
+      - "3218:3218"   # Native protocol
+      - "8123:8123"   # HTTP/REST API
+    volumes:
+      - proton-data:/var/lib/proton
+      - ./proton-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── AgentFlow Dashboard (Next.js) ───────────────────────────────────────
+  dashboard:
+    build: .
+    container_name: agentflow-dashboard
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PROTON_HOST=proton
+      - PROTON_PORT=8123
+    depends_on:
+      proton:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Agent Simulator (generates demo traces) ─────────────────────────────
+  simulator:
+    image: node:20-alpine
+    container_name: agentflow-simulator
+    working_dir: /app
+    volumes:
+      - ./simulator:/app
+    command: node demo.js
+    environment:
+      - AGENTFLOW_URL=http://dashboard:3000/api/ingest
+    depends_on:
+      - dashboard
+    restart: unless-stopped
+
+volumes:
+  proton-data:

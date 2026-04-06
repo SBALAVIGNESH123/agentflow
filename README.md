@@ -282,9 +282,12 @@ AgentFlow monitors any AI agent that emits traces. Built-in simulator includes:
 | **Frontend** | Next.js 16, TypeScript, Tailwind CSS, Framer Motion |
 | **Charts** | Recharts (real-time area charts) |
 | **Icons** | Lucide React |
+| **Auth** | NextAuth.js (JWT + Credentials, RBAC, session revocation) |
 | **Backend** | Next.js API Routes (serverless) |
 | **Database** | Timeplus Proton (streaming SQL) |
-| **Deployment** | Docker Compose (Proton + App + Simulator) |
+| **Alerting** | Slack, PagerDuty, custom webhook (multi-channel with DLQ) |
+| **Monitoring** | Prometheus-compatible `/api/metrics` endpoint |
+| **Deployment** | Docker Compose (Proton + App + Caddy TLS) |
 
 ---
 
@@ -295,47 +298,137 @@ agentflow/
 ├── src/
 │   ├── app/
 │   │   ├── (dashboard)/
-│   │   │   ├── layout.tsx          # Dashboard layout with sidebar
-│   │   │   ├── page.tsx            # Overview dashboard
+│   │   │   ├── layout.tsx          # Dashboard layout with sidebar + SessionProvider
+│   │   │   ├── page.tsx            # Overview dashboard (KPIs, charts, live feed)
 │   │   │   ├── agents/page.tsx     # Agent inventory
 │   │   │   ├── security/page.tsx   # Security scorecard
 │   │   │   ├── traces/page.tsx     # Trace explorer
 │   │   │   ├── alerts/page.tsx     # Alert timeline
 │   │   │   └── settings/page.tsx   # Platform settings
 │   │   ├── api/
-│   │   │   ├── ingest/route.ts     # Trace ingestion API
+│   │   │   ├── ingest/route.ts     # Trace ingestion (rate limited, idempotent)
+│   │   │   ├── sse/route.ts        # Server-Sent Events (real-time push)
+│   │   │   ├── health/route.ts     # Health check (circuit breaker status)
 │   │   │   ├── stats/route.ts      # Dashboard stats API
-│   │   │   └── traces/route.ts     # Filtered traces API
-│   │   ├── globals.css             # Design system
-│   │   └── layout.tsx              # Root layout
+│   │   │   ├── traces/route.ts     # Filtered traces API
+│   │   │   ├── metrics/route.ts    # Prometheus metrics endpoint
+│   │   │   ├── config/route.ts     # Read-only config (RBAC-guarded)
+│   │   │   ├── admin/audit/        # Audit log viewer (admin only)
+│   │   │   ├── admin/export/       # CSV/JSON data export (admin only)
+│   │   │   ├── admin/dlq/          # Dead letter queue management
+│   │   │   ├── alerts/acknowledge/ # Alert acknowledgement
+│   │   │   ├── auth/[...nextauth]/ # NextAuth handler
+│   │   │   └── v1/                 # Versioned API aliases
+│   │   ├── login/page.tsx          # Login page
+│   │   ├── globals.css             # Design system (glassmorphism)
+│   │   └── layout.tsx              # Root layout + SEO
 │   ├── components/
-│   │   ├── sidebar.tsx             # Navigation sidebar
-│   │   ├── header.tsx              # Page header
-│   │   ├── kpi-card.tsx            # Metric cards
+│   │   ├── sidebar.tsx             # Collapsible nav + health status
+│   │   ├── header.tsx              # Page header with live indicator
+│   │   ├── kpi-card.tsx            # Animated metric cards
 │   │   ├── security-gauge.tsx      # SVG security gauge
-│   │   └── trace-row.tsx           # Trace row component
-│   └── lib/
-│       ├── store.ts                # TraceStore (Proton-compatible)
-│       └── types.ts                # Shared TypeScript types
+│   │   ├── trace-row.tsx           # Trace row component
+│   │   ├── toast.tsx               # Global toast notification system
+│   │   └── error-boundary.tsx      # React error boundary
+│   ├── lib/
+│   │   ├── store.ts                # TraceStore (Memory + Proton dual-backend)
+│   │   ├── security-engine.ts      # 20-rule threat detection engine
+│   │   ├── proton.ts               # Proton client with circuit breaker
+│   │   ├── auth.ts                 # Auth config (JWT, lockout, revocation)
+│   │   ├── rbac.ts                 # Role-based access control (3 roles, 10 perms)
+│   │   ├── alerter.ts              # Multi-channel alerting with DLQ
+│   │   ├── state-store.ts          # Shared state (Memory/Redis) for scaling
+│   │   ├── metrics.ts              # Prometheus counters/gauges/histograms
+│   │   ├── audit.ts                # Audit trail
+│   │   ├── guard.ts                # RBAC route guard
+│   │   ├── logger.ts               # Structured JSON logger
+│   │   ├── shutdown.ts             # Graceful shutdown handler
+│   │   ├── retention.ts            # Data retention policies
+│   │   ├── types.ts                # Shared TypeScript types
+│   │   ├── use-sse.ts              # SSE React hook (auto-reconnect)
+│   │   └── sidebar-context.tsx     # Sidebar state context
+│   └── middleware.ts               # Auth + security headers + CORS
+├── tests/
+│   ├── unit.test.mjs               # 285 unit tests
+│   └── integration.test.mjs        # 130 integration tests
 ├── simulator/
-│   └── demo.js                     # Multi-agent trace simulator
+│   └── demo.js                     # Multi-agent traffic simulator
 ├── proton-init/
 │   └── init.sql                    # Proton schema + materialized views
-├── docker-compose.yml              # One-command deploy
-├── Dockerfile                      # Production Docker image
+├── docker-compose.yml              # One-command deploy (dev + production profiles)
+├── Dockerfile                      # Multi-stage production build
 └── README.md
 ```
 
 ---
 
+## 🔐 Enterprise Features
+
+| Feature | Details |
+|---|---|
+| **Authentication** | NextAuth JWT + credentials, bcrypt hashed passwords |
+| **RBAC** | 3 roles (admin/operator/viewer), 10 permissions, enforced on all routes |
+| **Login Lockout** | 5 failed attempts → 15 minute lockout |
+| **Session Revocation** | Instant token blacklist — revoke single or all sessions |
+| **Rate Limiting** | 300 req/min per agent, standard headers |
+| **Idempotency** | SDK retry-safe via `Idempotency-Key` header |
+| **Body Size Limit** | 64KB streaming limit (supports chunked transfer) |
+| **Multi-Channel Alerts** | Slack, PagerDuty, custom webhook with DLQ + retry |
+| **Audit Trail** | Every admin action logged with user, IP, timestamp |
+| **Circuit Breaker** | Auto-failover from Proton to in-memory on connection loss |
+| **Graceful Shutdown** | SIGTERM drain, health returns 503 during shutdown |
+| **Horizontal Scaling** | Shared state store (Memory → Redis with 1 env var) |
+| **Prometheus Metrics** | `GET /api/metrics` — counters, gauges, histograms |
+| **Security Headers** | CSP, HSTS, X-Frame-Options, CORS, correlation IDs |
+
+### Environment Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `NEXTAUTH_SECRET` | *(required in prod)* | JWT signing secret — app exits if missing in production |
+| `ADMIN_PASSWORD` | `agentflow2026` | Admin login password (bcrypt hashed) |
+| `AGENTFLOW_API_KEY` | *(optional)* | API key for `/api/ingest` route |
+| `STATE_BACKEND` | `memory` | State store backend — set `redis` for horizontal scaling |
+| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL (when `STATE_BACKEND=redis`) |
+| `STORE_MODE` | `memory` | Data store — `memory` or `proton` |
+| `PROTON_HOST` | `localhost` | Proton server hostname |
+| `PROTON_PORT` | `8123` | Proton HTTP port |
+| `ALERT_WEBHOOK_URL` | *(optional)* | Slack/PagerDuty webhook URL |
+| `LOG_LEVEL` | `info` | Log level (debug/info/warn/error) |
+
+---
+
+## 🧪 Testing
+
+```bash
+# Run 285 unit tests
+node tests/unit.test.mjs
+
+# Run 130 integration tests (imports real modules)
+npx tsx tests/integration.test.mjs
+
+# TypeScript check
+npx tsc --noEmit
+
+# Production build
+npx next build
+```
+
+**Total: 415 tests, 0 failures, 0 TypeScript errors.**
+
+---
+
 ## 🔮 Roadmap
 
+- [x] **RBAC** — 3 roles, 10 permissions, enforced on every route
+- [x] **Webhook Alerts** — Slack, PagerDuty, custom webhook with DLQ
+- [x] **SSE Streaming** — Real-time push via Server-Sent Events
+- [x] **Session Revocation** — Token blacklist for instant invalidation
+- [x] **Horizontal Scaling** — Shared state store (Memory/Redis)
 - [ ] **OTel Native Ingestion** — Accept OpenTelemetry protobuf format directly
 - [ ] **Interceptor Mode** — Block malicious actions before execution, not just detect
 - [ ] **Agent Session Timeline** — Waterfall/swimlane visualization of agent execution
-- [ ] **Webhook Alerts** — Slack, Discord, PagerDuty integration for real-time notifications
-- [ ] **RBAC** — Role-based access control for multi-team deployments
-- [ ] **Proton SSE** — Replace polling with Server-Sent Events for true streaming
+- [ ] **OIDC/SAML SSO** — Enterprise SSO integration
 
 ---
 

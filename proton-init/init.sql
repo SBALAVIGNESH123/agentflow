@@ -61,9 +61,11 @@ SELECT
         WHEN details ILIKE '%.env%' OR details ILIKE '%password%' OR details ILIKE '%secret%' OR details ILIKE '%api_key%' THEN 'Secrets Access'
         WHEN details ILIKE '%curl%' OR details ILIKE '%wget%' OR details ILIKE '%http%' OR details ILIKE '%exfil%' THEN 'Data Exfiltration'
         WHEN details ILIKE '%rm %' OR details ILIKE '%chmod%' OR details ILIKE '%sudo%' THEN 'Shell Execution'
+        WHEN details ILIKE '%0.0.0.0%' OR details ILIKE '%connect%' OR details ILIKE '%socket%' THEN 'Network Egress'
         ELSE 'File System Access'
     END AS category,
-    status = 'failed' AS blocked
+    status = 'failed' AS blocked,
+    false AS resolved
 FROM agent_traces
 WHERE is_malicious = true;
 

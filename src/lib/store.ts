@@ -358,7 +358,7 @@ class ProtonStore implements ITraceStore {
          sum(token_usage) as total_tokens,
          count_if(is_malicious) as malicious_count,
          max(timestamp) as last_active,
-         group_array(action) as action_list
+         groupArray(action) as action_list
        FROM table(agent_traces)
        GROUP BY agent_id
        ORDER BY last_active DESC`

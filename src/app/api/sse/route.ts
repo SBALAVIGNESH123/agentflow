@@ -62,8 +62,12 @@ export async function GET() {
         }
       }
 
-      // Initial payload
-      emitStats();
+      // Initial payload (fire async — errors caught inside emitStats)
+      emitStats().catch((err) => {
+        logger.error("SSE initial stats failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
 
       // Periodic stats emission
       const statsTimer = setInterval(emitStats, SSE_INTERVAL_MS);

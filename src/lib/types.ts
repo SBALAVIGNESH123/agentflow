@@ -195,16 +195,6 @@ export function computeGrade(score: number): GradeDisplay {
   return { letter: "F", color: "text-red-400", bg: "bg-red-500/10", border: "border-red-500/20" };
 }
 
-/** Classify a trace detail string into a security category */
-export function classifySecurityCategory(details: string): string {
-  const d = details.toLowerCase();
-  if (d.includes(".env") || d.includes("password") || d.includes("secret") || d.includes("api_key") || d.includes("token"))
-    return "Secrets Access";
-  if (d.includes("curl") || d.includes("wget") || d.includes("http") || d.includes("fetch") || d.includes("exfil"))
-    return "Data Exfiltration";
-  if (d.includes("rm ") || d.includes("chmod") || d.includes("chown") || d.includes("sudo"))
-    return "Shell Execution";
-  if (d.includes("0.0.0.0") || d.includes("outbound") || d.includes("connect") || d.includes("socket"))
-    return "Network Egress";
-  return "File System Access";
-}
+// NOTE: Security category classification is handled by the production
+// security engine in security-engine.ts. Use classifyCategory() from there
+// instead of inline string matching.

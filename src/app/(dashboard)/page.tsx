@@ -39,7 +39,6 @@ import KpiCard from "@/components/kpi-card";
 import PageHeader from "@/components/header";
 import TraceRow from "@/components/trace-row";
 import SecurityGauge from "@/components/security-gauge";
-import { showToast } from "@/components/toast";
 
 // Custom Recharts Tooltip
 function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ color: string; name: string; value: number }>; label?: string }) {

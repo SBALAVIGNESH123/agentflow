@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
+import { requirePermission } from "@/lib/guard";
 
 // GET /api/config — Returns runtime configuration for the settings page
 // All values are read-only (configure via environment variables)
-export async function GET() {
+export async function GET(req: Request) {
+  // RBAC: require config:read or admin:access
+  const guard = await requirePermission("dashboard:read", req);
+  if (!guard.authorized) {
+    return NextResponse.json(
+      { error: guard.error },
+      { status: guard.userId === "anonymous" ? 401 : 403 }
+    );
+  }
+
   return NextResponse.json({
     proton: {
       host: process.env.PROTON_HOST || "localhost",
@@ -34,7 +44,7 @@ export async function GET() {
       store_mode: process.env.STORE_MODE || "memory",
       log_level: process.env.LOG_LEVEL || "info",
       node_env: process.env.NODE_ENV || "development",
-      api_key_configured: !!process.env.AGENTFLOW_API_KEY,
+      api_key_configured: process.env.AGENTFLOW_API_KEY ? "true" : "false",
     },
   });
 }

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   List, Search, Filter, CheckCircle, AlertTriangle,
   XCircle, Clock,
 } from "lucide-react";
 import type { AgentTrace } from "@/lib/types";
+import { useSSE } from "@/lib/use-sse";
 import PageHeader from "@/components/header";
 
 function formatTimestamp(ts: string) {
@@ -34,21 +35,13 @@ export default function TracesPage() {
   const [filterMalicious, setFilterMalicious] = useState("all");
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch("/api/stats");
-      if (!res.ok) return;
-      const data = await res.json();
-      setTraces(data.traces || []);
-      setTotalTraces(data.dashboard?.total_traces || 0);
-    } catch { /* Server not ready */ }
+  const handleMessage = useCallback((data: Record<string, unknown>) => {
+    const d = data as { traces?: AgentTrace[]; dashboard?: { total_traces?: number } };
+    if (d.traces) setTraces(d.traces);
+    if (d.dashboard?.total_traces !== undefined) setTotalTraces(d.dashboard.total_traces);
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 1000);
-    return () => clearInterval(interval);
-  }, [fetchData]);
+  const { connected } = useSSE({ url: "/api/sse", onMessage: handleMessage });
 
   const agentIds = Array.from(new Set(traces.map((t) => t.agent_id)));
 
@@ -69,7 +62,7 @@ export default function TracesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Traces" subtitle="Full trace explorer with filtering & search" traceCount={totalTraces} />
+      <PageHeader title="Traces" subtitle="Full trace explorer with filtering & search" traceCount={totalTraces} connected={connected} />
 
       {/* Filter bar */}
       <div className="glass-panel p-4">

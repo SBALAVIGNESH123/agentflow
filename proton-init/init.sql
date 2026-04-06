@@ -1,9 +1,10 @@
 -- ============================================================================
--- AgentFlow — Proton Schema Initialization
--- Creates streaming tables and materialized views for production deployment
+-- AgentFlow — Proton Schema Initialization (Enterprise)
+-- Creates streaming tables and materialized views with retention policies
 -- ============================================================================
 
 -- Agent traces stream (append-only, immutable log)
+-- Retention: 10 GB max / 30-day TTL
 CREATE STREAM IF NOT EXISTS agent_traces (
     id                  string,
     timestamp           datetime64(3),
@@ -20,7 +21,25 @@ CREATE STREAM IF NOT EXISTS agent_traces (
     model               string,
     tags                array(string),
     ingested_at         datetime64(3) DEFAULT now64(3)
-);
+)
+SETTINGS logstore_retention_bytes = 10737418240,
+         logstore_retention_ms = 2592000000;
+
+-- Audit log stream (compliance, forensics)
+CREATE STREAM IF NOT EXISTS audit_log (
+    id                  string,
+    timestamp           datetime64(3) DEFAULT now64(3),
+    user_id             string,
+    user_email          string,
+    user_role           string,
+    action              string,
+    resource            string,
+    details             string,
+    ip_address          string,
+    user_agent          string
+)
+SETTINGS logstore_retention_bytes = 5368709120,
+         logstore_retention_ms = 7776000000;
 
 -- Security alerts (materialized from malicious traces)
 CREATE MATERIALIZED VIEW IF NOT EXISTS security_alerts AS

@@ -1,10 +1,14 @@
 # ============================================================================
-# AgentFlow — One-Command Deploy
-# "customers can run a complete app out-of-box immediately"
+# AgentFlow — Enterprise Deployment
+# One-command deploy with HTTPS, streaming SQL, and agent monitoring
 #
-# Usage: docker compose up
-# Dashboard: http://localhost:3000
-# Ingest API: http://localhost:3000/api/ingest
+# Usage:
+#   Development:  docker compose up
+#   Production:   DOMAIN=agentflow.example.com docker compose --profile production up
+#
+# Dashboard:  https://agentflow.example.com (production)
+#             http://localhost:3000         (development)
+# Ingest API: POST /api/v1/ingest
 # ============================================================================
 
 services:
@@ -23,6 +27,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
 
   # ── AgentFlow Dashboard (Next.js) ───────────────────────────────────────
   dashboard:
@@ -32,8 +37,16 @@ services:
       - "3000:3000"
     environment:
       - NODE_ENV=production
+      - STORE_MODE=proton
       - PROTON_HOST=proton
       - PROTON_PORT=8123
+      - AUTH_ENABLED=true
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-agentflow2026}
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET:-enterprise-secret-change-me}
+      - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3000}
+      - AGENTFLOW_API_KEY=${AGENTFLOW_API_KEY:-}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
     depends_on:
       proton:
         condition: service_healthy
@@ -53,5 +66,25 @@ services:
       - dashboard
     restart: unless-stopped
 
+  # ── Caddy (TLS Reverse Proxy) — production profile ─────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: agentflow-caddy
+    profiles: ["production"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      - DOMAIN=${DOMAIN:-localhost}
+    depends_on:
+      - dashboard
+    restart: unless-stopped
+
 volumes:
   proton-data:
+  caddy-data:
+  caddy-config:

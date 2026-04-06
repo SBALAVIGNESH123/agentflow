@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   Bot,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { AgentSummary, AgentTrace } from "@/lib/types";
 import { computeGrade } from "@/lib/types";
+import { useSSE } from "@/lib/use-sse";
 import PageHeader from "@/components/header";
 import TraceRow from "@/components/trace-row";
 
@@ -22,24 +23,14 @@ export default function AgentsPage() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const [totalTraces, setTotalTraces] = useState(0);
 
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch("/api/stats");
-      if (!res.ok) return;
-      const data = await res.json();
-      setAgents(data.agents || []);
-      setTraces(data.traces || []);
-      setTotalTraces(data.dashboard?.total_traces || 0);
-    } catch {
-      // Server not ready
-    }
+  const handleMessage = useCallback((data: Record<string, unknown>) => {
+    const d = data as { agents?: AgentSummary[]; traces?: AgentTrace[]; dashboard?: { total_traces?: number } };
+    if (d.agents) setAgents(d.agents);
+    if (d.traces) setTraces(d.traces);
+    if (d.dashboard?.total_traces !== undefined) setTotalTraces(d.dashboard.total_traces);
   }, []);
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 1000);
-    return () => clearInterval(interval);
-  }, [fetchData]);
+  const { connected } = useSSE({ url: "/api/sse", onMessage: handleMessage });
 
   const selectedTraces = selectedAgent
     ? traces.filter((t) => t.agent_id === selectedAgent)
@@ -73,6 +64,7 @@ export default function AgentsPage() {
         title="Agents"
         subtitle="Active AI agent inventory & performance"
         traceCount={totalTraces}
+        connected={connected}
       />
 
       {agents.length === 0 ? (

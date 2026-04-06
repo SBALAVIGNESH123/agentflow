@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Activity,
@@ -14,6 +14,8 @@ import {
   Cpu,
   Clock,
   ShieldOff,
+  WifiOff,
+  RefreshCw,
 } from "lucide-react";
 import {
   AreaChart,
@@ -31,19 +33,21 @@ import type {
   TimeSeriesPoint,
   SecurityAlert,
 } from "@/lib/types";
-import { computeGrade, classifySecurityCategory } from "@/lib/types";
+import { computeGrade } from "@/lib/types";
+import { useSSE } from "@/lib/use-sse";
 import KpiCard from "@/components/kpi-card";
 import PageHeader from "@/components/header";
 import TraceRow from "@/components/trace-row";
 import SecurityGauge from "@/components/security-gauge";
+import { showToast } from "@/components/toast";
 
 // Custom Recharts Tooltip
-function ChartTooltip({ active, payload, label }: any) {
+function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ color: string; name: string; value: number }>; label?: string }) {
   if (!active || !payload) return null;
   return (
     <div className="glass-panel px-3 py-2 text-xs">
       <p className="text-gray-400 mb-1">{label}</p>
-      {payload.map((p: any, i: number) => (
+      {payload.map((p, i: number) => (
         <p key={i} style={{ color: p.color }} className="font-medium">
           {p.name}: {p.value}
         </p>
@@ -52,57 +56,56 @@ function ChartTooltip({ active, payload, label }: any) {
   );
 }
 
+const DEFAULT_STATS: DashboardStats = {
+  active_agents: 0,
+  total_cost: 0,
+  total_tokens: 0,
+  anomaly_count: 0,
+  blocked_count: 0,
+  total_traces: 0,
+  avg_latency_ms: 0,
+  security_score: 100,
+};
+
 export default function OverviewPage() {
   const [traces, setTraces] = useState<AgentTrace[]>([]);
-  const [stats, setStats] = useState<DashboardStats>({
-    active_agents: 0,
-    total_cost: 0,
-    total_tokens: 0,
-    anomaly_count: 0,
-    blocked_count: 0,
-    total_traces: 0,
-    avg_latency_ms: 0,
-    security_score: 100,
-  });
+  const [stats, setStats] = useState<DashboardStats>(DEFAULT_STATS);
   const [securityMetrics, setSecurityMetrics] = useState<SecurityMetric[]>([]);
   const [timeSeries, setTimeSeries] = useState<TimeSeriesPoint[]>([]);
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertMessage, setAlertMessage] = useState("");
-  const [lastTraceCount, setLastTraceCount] = useState(0);
+  const lastTraceCountRef = useRef(0);
 
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await fetch("/api/stats");
-      if (!res.ok) return;
-      const data = await res.json();
+  const handleMessage = useCallback((data: Record<string, unknown>) => {
+    const d = data as {
+      traces?: AgentTrace[];
+      dashboard?: DashboardStats;
+      security_metrics?: SecurityMetric[];
+      time_series?: TimeSeriesPoint[];
+      alerts?: SecurityAlert[];
+    };
 
-      setTraces(data.traces || []);
-      setStats(data.dashboard || stats);
-      setSecurityMetrics(data.security_metrics || []);
-      setTimeSeries(data.time_series || []);
+    if (d.traces) setTraces(d.traces);
+    if (d.dashboard) setStats(d.dashboard);
+    if (d.security_metrics) setSecurityMetrics(d.security_metrics);
+    if (d.time_series) setTimeSeries(d.time_series);
 
-      // Check for new malicious traces to trigger alert
-      const newAlerts: SecurityAlert[] = data.alerts || [];
-      if (newAlerts.length > 0 && data.traces?.length > lastTraceCount) {
-        const latestAlert = newAlerts[newAlerts.length - 1];
-        setAlertMessage(
-          `🚨 ${latestAlert.agent_id}: ${latestAlert.details}`
-        );
-        setAlertVisible(true);
-        setTimeout(() => setAlertVisible(false), 5000);
-      }
-
-      setLastTraceCount(data.traces?.length || 0);
-    } catch {
-      // Server not ready
+    // Check for new malicious traces to trigger alert
+    const newAlerts = d.alerts || [];
+    const traceCount = d.traces?.length || 0;
+    if (newAlerts.length > 0 && traceCount > lastTraceCountRef.current) {
+      const latestAlert = newAlerts[newAlerts.length - 1];
+      setAlertMessage(`🚨 ${latestAlert.agent_id}: ${latestAlert.details}`);
+      setAlertVisible(true);
+      setTimeout(() => setAlertVisible(false), 5000);
     }
-  }, [lastTraceCount]);
+    lastTraceCountRef.current = traceCount;
+  }, []);
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 800);
-    return () => clearInterval(interval);
-  }, [fetchData]);
+  const { connected, error, reconnect } = useSSE({
+    url: "/api/sse",
+    onMessage: handleMessage,
+  });
 
   const grade = computeGrade(stats.security_score);
 
@@ -125,10 +128,26 @@ export default function OverviewPage() {
         )}
       </AnimatePresence>
 
+      {/* Connection Error Banner */}
+      {!connected && error && (
+        <div className="glass-panel p-4 flex items-center gap-3 border-yellow-500/20 bg-yellow-500/5">
+          <WifiOff size={16} className="text-yellow-400 shrink-0" />
+          <span className="text-xs text-yellow-300 flex-1">{error}</span>
+          <button
+            onClick={reconnect}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-yellow-500/10 border border-yellow-500/20 text-yellow-400 hover:bg-yellow-500/20 transition-colors"
+          >
+            <RefreshCw size={12} />
+            Reconnect
+          </button>
+        </div>
+      )}
+
       <PageHeader
         title="Overview"
         subtitle="Real-time AI agent monitoring & threat detection"
         traceCount={stats.total_traces}
+        connected={connected}
       />
 
       {/* KPI Row */}
@@ -191,10 +210,10 @@ export default function OverviewPage() {
             </h2>
             <div className="flex items-center gap-2">
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-violet-400 opacity-50" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-violet-500" />
+                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${connected ? 'bg-violet-400' : 'bg-gray-500'} opacity-50`} />
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${connected ? 'bg-violet-500' : 'bg-gray-600'}`} />
               </span>
-              <span className="text-xs text-gray-500 font-mono">LIVE</span>
+              <span className="text-xs text-gray-500 font-mono">{connected ? 'LIVE' : 'OFFLINE'}</span>
             </div>
           </div>
           <div className="flex-1">

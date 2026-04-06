@@ -1,0 +1,14 @@
+{
+  "name": "agentflow-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI agent trace simulator for AgentFlow demo",
+  "scripts": {
+    "demo": "node demo.js",
+    "agent": "node agent.js"
+  },
+  "dependencies": {
+    "@langchain/community": "^0.3.0",
+    "uuid": "^11.1.0"
+  }
+}

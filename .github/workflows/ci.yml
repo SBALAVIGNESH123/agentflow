@@ -1,0 +1,80 @@
+name: AgentFlow CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality:
+    name: Quality Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: node tests/unit.test.mjs
+
+      - name: Production build
+        run: npm run build
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build . --tag agentflow:${{ github.sha }}
+
+      - name: Verify container starts
+        run: |
+          docker run -d --name test-agentflow \
+            -e STORE_MODE=memory \
+            -e AUTH_ENABLED=false \
+            -p 3000:3000 \
+            agentflow:${{ github.sha }}
+          sleep 5
+          curl -f http://localhost:3000/api/health || exit 1
+          docker logs test-agentflow
+          docker stop test-agentflow
+
+  security:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+      - name: Check for secrets in code
+        run: |
+          # Fail if real secrets are committed
+          if grep -rn "AKIA[A-Z0-9]" src/ ; then echo "AWS key found!" && exit 1; fi
+          if grep -rn "sk-[a-zA-Z0-9]" src/ --include="*.ts" | grep -v "test" | grep -v "example"; then echo "API key found!" && exit 1; fi
+          echo "No secrets detected"
